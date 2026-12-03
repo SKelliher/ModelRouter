@@ -1,0 +1,68 @@
+# ModelRouter 0.1.0 — LxMini pre-publication install test
+
+Purpose: verify the built distribution installs and starts on a clean
+machine (LxMini) before the repository is published. Nothing here touches
+the laptop's runtime configuration, and nothing is synchronized.
+
+## Artifact
+
+- Wheel: `model_router-0.1.0-py3-none-any.whl`
+- Source: `model_router-0.1.0.tar.gz`
+- Copy the wheel to LxMini, e.g. via the NFS mount or `scp`.
+
+## Install steps on LxMini
+
+```bash
+# 1. Use a fresh venv (do not reuse an existing project environment).
+python3 -m venv ~/.hermes-tmp/modelrouter-test-venv 2>/dev/null || \
+  python3 -m venv ~/mr-test-venv
+source ~/mr-test-venv/bin/activate    # adjust if the fallback path was used
+
+# 2. Install the wheel (dependencies come from PyPI).
+python -m pip install /path/to/model_router-0.1.0-py3-none-any.whl
+
+# 3. Confirm the console entry point and imports work.
+model-router --help
+python -c "import model_router; print(model_router.__version__)"   # -> 0.1.0
+
+# 4. Write a minimal no-credential test config (loopback, no secrets).
+install -d -m 700 ~/.config/model-router
+cat > ~/.config/model-router/mr_test.yaml <<'YAML'
+server:
+  host: 127.0.0.1
+  port: 18924
+backends:
+  local:
+    adapter: openai_compatible
+    base_url: http://127.0.0.1:1234/v1
+aliases:
+  LocalTest:
+    backend: local
+    model: test-model-id
+YAML
+
+# 5. Start it (foreground; Ctrl-C to stop).
+model-router --config ~/.config/model-router/mr_test.yaml
+
+# 6. In a second terminal, verify:
+curl -fsS http://127.0.0.1:18924/healthz
+#   expected: {"status":"ok"}
+curl -fsS http://127.0.0.1:18924/v1/models
+#   expected: {"object":"list","data":[{"id":"LocalTest",...}]}
+
+# 7. Clean up when done:
+deactivate
+rm -rf ~/mr-test-venv ~/.hermes-tmp/modelrouter-test-venv
+rm ~/.config/model-router/mr_test.yaml
+```
+
+## What to report back
+
+1. `model-router --help` printed the usage text.
+2. `healthz` returned `{"status":"ok"}`.
+3. `/v1/models` listed `LocalTest`.
+4. Any warnings or errors from the pip install step.
+
+No live model call is needed for this test — the upstream at
+127.0.0.1:1234 need not exist; only local startup, health, and model
+listing are being verified.
