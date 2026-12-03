@@ -1,0 +1,74 @@
+# ModelRouter example configuration.
+#
+# Copy to ~/.config/model-router/model_router.yaml and edit. This example is
+# loadable as-is: the only backend is a local OpenAI-compatible endpoint, and
+# no credentials are required. All names are case-sensitive; duplicate YAML
+# keys are rejected rather than silently overwritten.
+#
+# The service reads this file once at startup. Keep the runtime file and any
+# secrets.env outside the repository.
+
+server:
+  host: 127.0.0.1
+  port: 8080
+  # For loopback-only use, omit api_key_env entirely.
+  # For LAN access, set it to an environment variable that holds the router
+  # key, and put that variable in secrets.env:
+  # api_key_env: MODEL_ROUTER_API_KEY
+
+# registry_path is optional when every alias uses direct backend/model form:
+# registry_path: ~/code/model_registry.yaml
+
+backends:
+  # A generic OpenAI-compatible backend (works with any server exposing
+  # POST /v1/chat/completions). LM Studio, llama.cpp server, vLLM, and
+  # Ollama's /v1 endpoint all fit this shape.
+  local:
+    adapter: openai_compatible
+    base_url: http://127.0.0.1:1234/v1
+
+  # OpenRouter example (adapter required for reasoning-field translation and
+  # actual-cost injection; requires OPENROUTER_API in secrets.env):
+  #
+  # openrouter:
+  #   adapter: openrouter
+  #   base_url: https://openrouter.ai/api/v1
+  #   api_key_env: OPENROUTER_API
+
+  # Google Gemini's OpenAI-compatible endpoint example (requires GEMINI_API
+  # in secrets.env):
+  #
+  # gemini:
+  #   adapter: openai_compatible
+  #   base_url: https://generativelanguage.googleapis.com/v1beta/openai
+  #   api_key_env: GEMINI_API
+
+aliases:
+  # Direct alias: name it what you like; `model` must be an exact upstream ID.
+  LocalTest:
+    backend: local
+    model: exact-upstream-model-id
+
+  # Registry-based alias (requires registry_path above; the registry entry
+  # must define `id` and `provider`, where provider matches a backend name):
+  #
+  # FastTest:
+  #   registry_label: Model_T3_Text
+
+  # OpenRouter direct alias example:
+  #
+  # OpenTest:
+  #   backend: openrouter
+  #   model: vendor/model-id
+
+  # Gemini direct alias example (upstream IDs look like gemini-2.0-flash):
+  #
+  # GeminiLite:
+  #   backend: gemini
+  #   model: gemini-2.0-flash
+
+# Optional: per-call usage/cost log (one CSV row per completion request,
+# including upstream errors). Section absent = disabled.
+usage_log:
+  path: ~/.local/share/model-router/usage.csv   # default
+  include_cost: true    # ask OpenRouter for actual dollar cost (usage: {include: true})

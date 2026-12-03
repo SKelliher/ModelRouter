@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "model-router"
+version = "0.1.0"
+description = "A small FastAPI router that exposes stable, case-sensitive model aliases to OpenAI-compatible chat-completion backends."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "St John Kelliher" }]
+keywords = ["llm", "openai-compatible", "fastapi", "proxy", "openrouter", "gemini", "lm-studio"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+]
+dependencies = [
+    "fastapi>=0.110",
+    "httpx>=0.27",
+    "PyYAML>=6.0",
+    "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "build>=1.2"]
+
+[project.scripts]
+model-router = "model_router.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/SKelliher/ModelRouter"
+Changelog = "https://github.com/SKelliher/ModelRouter/blob/main/CHANGELOG.md"
+Issues = "https://github.com/SKelliher/ModelRouter/issues"
+
+[tool.setuptools]
+packages = ["model_router"]

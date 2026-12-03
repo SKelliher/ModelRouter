@@ -1,0 +1,29 @@
+# systemd user unit example for ModelRouter.
+#
+# Install:
+#   install -m 644 deploy/model-router.service.example \
+#     ~/.config/systemd/user/model-router.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now model-router
+#
+# This example installs the package into a dedicated virtual environment at
+# ~/.local/model-router-venv and keeps configuration in ~/.config/model-router.
+# Adjust the paths if you use different locations (%h expands to your home).
+
+[Unit]
+Description=ModelRouter - OpenAI-compatible model alias router
+
+[Service]
+EnvironmentFile=%h/.config/model-router/secrets.env
+ExecStart=%h/.local/model-router-venv/bin/model-router --config %h/.config/model-router/model_router.yaml
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=model-router
+
+[Install]
+WantedBy=default.target
