@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +16,7 @@ class ConfigError(ValueError):
 class ServerConfig:
     host: str
     port: int
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ class Backend:
     name: str
     adapter: str
     base_url: str
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -94,6 +94,10 @@ def _credential(env_name: Any, owner: str, required: bool = True) -> str | None:
         return None
     name = _text(env_name, f"{owner}.api_key_env")
     value = os.environ.get(name)
+    if value is not None and value != value.strip():
+        raise ConfigError(
+            f"Credential {name} for {owner} must not have leading or trailing whitespace"
+        )
     if not value:
         if not required:
             return None
@@ -136,7 +140,7 @@ def load_config(path: str | Path, *, require_credentials: bool = True) -> Router
         if not expanded.is_absolute():
             # Anchor relative registry paths to the config file (resolved, so
             # a symlinked config anchors to its target's directory), not the
-            # process working directory (F-07).
+            # process working directory.
             expanded = config_path.resolve().parent / expanded
         registry = _mapping(_load_yaml(expanded).get("models"), f"{expanded} models")
 
@@ -174,6 +178,10 @@ def load_config(path: str | Path, *, require_credentials: bool = True) -> Router
         path = Path(
             _text(item.get("path", "~/.local/share/model-router/usage.csv"), "usage_log.path")
         ).expanduser()
+        if not path.is_absolute():
+            # Anchor relative usage-log paths to the config directory, same as
+            # registry_path — never the process working directory.
+            path = config_path.resolve().parent / path
         include_cost = item.get("include_cost", True)
         if not isinstance(include_cost, bool):
             raise ConfigError("usage_log.include_cost must be a boolean")

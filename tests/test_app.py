@@ -24,6 +24,16 @@ def test_optional_authentication():
         assert client.get("/v1/models", headers={"Authorization": "Bearer router-secret"}).status_code == 200
 
 
+def test_non_ascii_bearer_is_401_not_500():
+    # Starlette decodes headers latin-1, so a non-ASCII bearer token reaches
+    # the compare. hmac.compare_digest(str, str) raised TypeError on these;
+    # the fix compares encoded bytes (B-1).
+    with TestClient(create_app(config("router-secret"))) as client:
+        response = client.get("/v1/models", headers={"Authorization": "Bearer caf\xe9".encode("latin-1")})
+    assert response.status_code == 401
+    assert response.json()["error"]["type"] == "model_router_error"
+
+
 def test_unknown_alias_openai_error():
     with TestClient(create_app(config())) as client:
         response = client.post("/v1/chat/completions", json={"model": "Missing"})

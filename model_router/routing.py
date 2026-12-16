@@ -120,7 +120,7 @@ class ModelRouter:
         if self._usage_logger is not None:
             if response.stream is not None:
                 # Usage arrives in the final SSE chunk, after forward() returns;
-                # tee the stream and record the row when it completes (F-02).
+                # tee the stream and record the row when it completes.
                 return replace(
                     response,
                     stream=self._tee_stream_for_usage(
@@ -158,18 +158,31 @@ class ModelRouter:
                     # Usage metadata rides in the final events; a bounded tail
                     # window is enough and keeps memory flat on long streams.
                     buffer = buffer[-32768:]
-                if usage is None and b'"usage"' in buffer:
-                    usage = _latest_sse_usage(buffer)
+                    # Parse only on the trim and in the finally block below:
+                    # per-chunk substring scans force a full-buffer re-parse on
+                    # providers that emit `"usage": null` in every chunk.
+                    parsed = _latest_sse_usage(buffer)
+                    if parsed is not None:
+                        usage = parsed
                 yield chunk
-        except Exception as exc:
+        except BaseException as exc:
             # Mid-stream upstream failure: record it instead of logging a
-            # clean-looking 200 row for a broken stream.
-            error = str(exc)
+            # clean-looking 200 row for a broken stream. BaseException covers
+            # cancellation and generator exit (client disconnects), not just
+            # ordinary errors.
+            error = f"{type(exc).__name__}: {exc}"
             raise
         finally:
             # Deterministic upstream connection release; otherwise the inner
-            # transport generator is abandoned to GC finalization.
-            await response.stream.aclose()
+            # transport generator is abandoned to GC finalization. Guarded so
+            # an aclose() failure cannot drop the usage row itself.
+            try:
+                await response.stream.aclose()
+            except BaseException:
+                logger.debug("upstream stream aclose() failed", exc_info=True)
+            parsed = _latest_sse_usage(buffer)
+            if parsed is not None:
+                usage = parsed
             elapsed_ms = int((time.monotonic() - started) * 1000)
             self._usage_logger.record(
                 request_id=context.request_id,

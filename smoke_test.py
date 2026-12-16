@@ -10,6 +10,8 @@ Alias resolution is delegated to model_router.config.load_config so this tool
 shares the router's own parsing (duplicate-key detection, registry anchoring)
 and cannot drift from it. Credentials are not required: the tool only reads
 routing metadata, so load_config is called with require_credentials=False.
+When the router itself requires an API key (server.api_key_env set and the
+environment variable populated), the key is sent as a Bearer token.
 
 Usage:
     python smoke_test.py                          # all aliases, default config
@@ -17,7 +19,8 @@ Usage:
     python smoke_test.py --only Text Verification     # subset
 
 Live calls cost fractions of a cent on OpenRouter (max_tokens=1). LM Studio
-calls are free but require LxMini reachable with the model loaded.
+calls are free but require the local LM Studio host reachable with the model
+loaded.
 """
 from __future__ import annotations
 
@@ -34,13 +37,18 @@ DEFAULT_URL = "http://127.0.0.1:8080/v1"
 PROMPT = [{"role": "user", "content": "Hi"}]
 
 
-def resolve_aliases(config_path):
-    """Return {alias: (backend_name, adapter, base_url, upstream_model)}."""
+def resolve_config(config_path):
+    """Return (aliases, router_api_key).
+
+    aliases maps alias -> (backend_name, adapter, base_url, upstream_model).
+    router_api_key is the server key to present as a Bearer token, or None.
+    """
     config = load_config(Path(config_path).expanduser(), require_credentials=False)
-    return {
+    aliases = {
         alias: (route.backend.name, route.backend.adapter, route.backend.base_url, route.model)
         for alias, route in config.routes.items()
     }
+    return aliases, config.server.api_key
 
 
 def check_alias(client, base_url, alias, expected_model, timeout):
@@ -55,9 +63,12 @@ def check_alias(client, base_url, alias, expected_model, timeout):
     if response.status_code != 200:
         return "fail", f"HTTP {response.status_code}: {response.text[:200]}"
     try:
-        actual = response.json().get("model")
+        body = response.json()
     except ValueError:
         return "fail", "response was not JSON"
+    if not isinstance(body, dict):
+        return "fail", "response was not a JSON object"
+    actual = body.get("model")
     if expected_model is not None and actual != expected_model:
         return "fail", f"upstream model mismatch: expected {expected_model}, got {actual}"
     return "pass", f"upstream model: {actual}"
@@ -74,7 +85,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        aliases = resolve_aliases(args.config)
+        aliases, router_api_key = resolve_config(args.config)
     except Exception as exc:
         print(f"FATAL: cannot load config {args.config}: {exc}")
         return 2
@@ -89,11 +100,14 @@ def main(argv=None):
         if not model:
             parser.error(f"--expect must be ALIAS=MODEL, got: {item}")
         expectations[alias] = model
+    headers = {"Authorization": f"Bearer {router_api_key}"} if router_api_key else {}
 
     failures, warnings = [], []
-    with httpx.Client() as client:
+    with httpx.Client(headers=headers) as client:
         try:
-            listed = {m["id"] for m in client.get(f"{args.url}/models", timeout=10).json()["data"]}
+            listed_response = client.get(f"{args.url}/models", timeout=10)
+            listed_response.raise_for_status()
+            listed = {m["id"] for m in listed_response.json()["data"]}
         except Exception as exc:
             print(f"FATAL: cannot list models from {args.url}: {exc}")
             return 2
@@ -104,8 +118,11 @@ def main(argv=None):
                 status, detail = "fail", "alias not listed by GET /v1/models"
             else:
                 status, detail = check_alias(client, args.url, alias, expected, args.timeout)
-                # Local (LM Studio) backends that are unreachable degrade to a warning.
-                if status == "fail" and adapter == "lmstudio" and "HTTP 502" in detail:
+                # Local (LM Studio) backends that are unreachable degrade to a
+                # warning — timeout (504) or gateway failure (502) alike.
+                if status == "fail" and adapter == "lmstudio" and (
+                    "HTTP 502" in detail or "HTTP 504" in detail
+                ):
                     status = "warn"
             line = f"{status.upper():4}  {alias:14} [{backend_name}] {detail}"
             print(line)

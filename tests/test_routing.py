@@ -142,6 +142,68 @@ class StreamingUsageTests(unittest.IsolatedAsyncioTestCase):
         assert len(usage_logger.rows) == 1
         assert "dropped" in usage_logger.rows[0]["error"]
 
+    async def test_multi_usage_stream_uses_last_usage(self):
+        # A provider that emits usage in every chunk (with `"usage": null` in
+        # most) must not re-parse the buffer per chunk, and the final non-null
+        # usage wins (B-3).
+        null_chunk = b'data: {"choices": [{"delta": {"content": "x"}}], "usage": null}\n\n'
+        final = b'data: {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 2, "total_tokens": 11, "cost": 0.01}}\n\n'
+        parts = [null_chunk] * 50 + [final, b"data: [DONE]\n\n"]
+        transport = FakeTransport(UpstreamResponse(200, {"content-type": "text/event-stream"}, stream=_aiter_many(parts)))
+        usage_logger = FakeUsageLogger()
+        backend = Backend("remote", "openrouter", "https://example.test/v1")
+        router = ModelRouter(
+            RouterConfig(ServerConfig("127.0.0.1", 8080), {"Stable": Route("Stable", backend, "vendor/model")}),
+            transport,
+            usage_logger,
+        )
+        result = await router.chat_completions({"model": "Stable", "stream": True}, RequestContext("req-14", {}))
+        chunks = [chunk async for chunk in result.stream]
+        assert b"".join(chunks) == b"".join(parts)
+        assert usage_logger.rows[0]["usage"]["prompt_tokens"] == 9
+        assert usage_logger.rows[0]["usage"]["cost"] == 0.01
+
+    async def test_usage_null_only_stream_records_empty_usage(self):
+        # `"usage": null` in every chunk: the tee must record an empty usage
+        # rather than re-scanning or raising (B-3).
+        parts = [b'data: {"choices": [{"delta": {"content": "x"}}], "usage": null}\n\n'] * 3
+        parts.append(b"data: [DONE]\n\n")
+        transport = FakeTransport(UpstreamResponse(200, {"content-type": "text/event-stream"}, stream=_aiter_many(parts)))
+        usage_logger = FakeUsageLogger()
+        backend = Backend("remote", "openrouter", "https://example.test/v1")
+        router = ModelRouter(
+            RouterConfig(ServerConfig("127.0.0.1", 8080), {"Stable": Route("Stable", backend, "vendor/model")}),
+            transport,
+            usage_logger,
+        )
+        result = await router.chat_completions({"model": "Stable", "stream": True}, RequestContext("req-15", {}))
+        [chunk async for chunk in result.stream]
+        assert usage_logger.rows[0]["usage"] is None
+
+    async def test_client_disconnect_records_error_row(self):
+        # A CancelledError/GeneratorExit (client disconnect) is not a clean
+        # 200: it must be recorded as an error row (S-2).
+        import asyncio
+
+        async def cancelling():
+            yield b'data: {"choices": [{"delta": {"content": "OK"}}]}\n\n'
+            raise asyncio.CancelledError()
+
+        transport = FakeTransport(UpstreamResponse(200, {"content-type": "text/event-stream"}, stream=cancelling()))
+        usage_logger = FakeUsageLogger()
+        backend = Backend("remote", "openrouter", "https://example.test/v1")
+        router = ModelRouter(
+            RouterConfig(ServerConfig("127.0.0.1", 8080), {"Stable": Route("Stable", backend, "vendor/model")}),
+            transport,
+            usage_logger,
+        )
+        result = await router.chat_completions({"model": "Stable", "stream": True}, RequestContext("req-16", {}))
+        with self.assertRaises(asyncio.CancelledError):
+            [chunk async for chunk in result.stream]
+        await result.stream.aclose()
+        assert len(usage_logger.rows) == 1
+        assert "CancelledError" in usage_logger.rows[0]["error"]
+
 
 async def _aiter(data: bytes):
     yield data

@@ -67,6 +67,10 @@ class UsageLoggerTests(unittest.TestCase):
         self.record(content=b"not json")
         assert read_rows(self.path)[0]["prompt_tokens"] == ""
 
+    def test_non_dict_json_body_does_not_raise(self):
+        self.record(content=b'["a", "b"]')
+        assert read_rows(self.path)[0]["prompt_tokens"] == ""
+
     def test_none_content_stream_row(self):
         self.record(content=None, stream=True)
         row = read_rows(self.path)[0]

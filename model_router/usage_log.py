@@ -113,4 +113,6 @@ class UsageLogger:
             body = json.loads(content)
         except (ValueError, AttributeError):
             return cls._usage_fields(None)
+        if not isinstance(body, dict):
+            return cls._usage_fields(None)
         return cls._usage_fields(body.get("usage"))

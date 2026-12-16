@@ -28,7 +28,7 @@ def _error(message: str, status: int, request_id: str) -> JSONResponse:
 def create_app(config: RouterConfig | None = None, config_path: str | Path | None = None) -> FastAPI:
     # uvicorn's default logging config leaves the root logger without handlers,
     # which silently drops this app's INFO request logs. Install a handler here
-    # so every launch path gets them (F-03); basicConfig is a no-op when the
+    # so every launch path gets them; basicConfig is a no-op when the
     # root logger already has handlers.
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s"
@@ -59,7 +59,9 @@ def create_app(config: RouterConfig | None = None, config_path: str | Path | Non
         key = expected.api_key if expected else None
         if key and request.url.path != "/healthz":
             supplied = request.headers.get("Authorization", "")
-            if not supplied.startswith("Bearer ") or not hmac.compare_digest(supplied[7:], key):
+            if not supplied.startswith("Bearer ") or not hmac.compare_digest(
+                supplied[7:].encode("utf-8"), key.encode("utf-8")
+            ):
                 return _error("Invalid router API key", 401, request.state.request_id)
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id

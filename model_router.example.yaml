@@ -19,6 +19,10 @@ server:
 # registry_path is optional when every alias uses direct backend/model form:
 # registry_path: ~/code/model_registry.yaml
 
+# The `lmstudio` adapter behaves like openai_compatible but rejects thinking/
+# reasoning fields outright, since local LM Studio servers return HTTP 400 for
+# them; use it for any backend that runs LM Studio.
+
 backends:
   # A generic OpenAI-compatible backend (works with any server exposing
   # POST /v1/chat/completions). LM Studio, llama.cpp server, vLLM, and
