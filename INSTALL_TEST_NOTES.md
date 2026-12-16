@@ -1,22 +1,34 @@
-# ModelRouter 0.1.0 — LxMini pre-publication install test
+# ModelRouter 0.1.0 — clean-machine install test
 
 Purpose: verify the built distribution installs and starts on a clean
-machine (LxMini) before the repository is published. Nothing here touches
-the laptop's runtime configuration, and nothing is synchronized.
+machine before the repository is published. These instructions are
+generic Linux; any machine that meets the prerequisites below works.
+Nothing here touches an existing runtime configuration, and nothing is
+synchronized.
+
+## Prerequisites
+
+- A Linux machine (tested pattern: any systemd-free or systemd distro;
+  no root required).
+- Python **3.11+** with `venv` available (on Debian/Ubuntu:
+  `sudo apt install python3-venv` if `python3 -m venv` fails).
+- Outbound HTTPS to PyPI (dependency install only).
+- The wheel file, transferred by any available means (NFS mount, `scp`,
+  USB stick, browser download).
 
 ## Artifact
 
 - Wheel: `model_router-0.1.0-py3-none-any.whl`
 - Source: `model_router-0.1.0.tar.gz`
-- Copy the wheel to LxMini, e.g. via the NFS mount or `scp`.
+- Copy the wheel to the target machine by whichever transfer route you
+  have (e.g. `scp`, shared mount, or direct download).
 
-## Install steps on LxMini
+## Install steps (any Linux)
 
 ```bash
 # 1. Use a fresh venv (do not reuse an existing project environment).
-python3 -m venv ~/.hermes-tmp/modelrouter-test-venv 2>/dev/null || \
-  python3 -m venv ~/mr-test-venv
-source ~/mr-test-venv/bin/activate    # adjust if the fallback path was used
+python3 -m venv ~/mr-test-venv
+source ~/mr-test-venv/bin/activate
 
 # 2. Install the wheel (dependencies come from PyPI).
 python -m pip install /path/to/model_router-0.1.0-py3-none-any.whl
@@ -52,7 +64,7 @@ curl -fsS http://127.0.0.1:18924/v1/models
 
 # 7. Clean up when done:
 deactivate
-rm -rf ~/mr-test-venv ~/.hermes-tmp/modelrouter-test-venv
+rm -rf ~/mr-test-venv
 rm ~/.config/model-router/mr_test.yaml
 ```
 
