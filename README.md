@@ -45,6 +45,16 @@ python -m venv .venv && source .venv/bin/activate   # optional but recommended
 python -m pip install .
 ```
 
+If `python -m venv` fails with `ModuleNotFoundError: No module named
+'ensurepip'` (common on minimal Debian/Ubuntu installs), install the OS
+package (`sudo apt install python3-venv`), or create the venv without pip
+and bootstrap it:
+
+```bash
+python3 -m venv --without-pip .venv && source .venv/bin/activate
+curl -fsSL https://bootstrap.pypa.io/get-pip.py | python -
+```
+
 Or for development:
 
 ```bash
@@ -57,7 +67,8 @@ credentials and makes no network calls.
 
 ## Quickstart
 
-1. Create the configuration directory and copy the example:
+1. Create the configuration directory — the path is
+   `~/.config/model-router` (hyphenated) — and copy the example:
 
    ```bash
    install -d -m 700 ~/.config/model-router
@@ -86,9 +97,12 @@ credentials and makes no network calls.
    set -a; source ~/.config/model-router/secrets.env; set +a
    ```
 
-4. Start the router:
+4. Start the router. Every configured `api_key_env` variable must be set
+   at startup, even for backends no request will use — source
+   `secrets.env` first when any authenticated backend is configured:
 
    ```bash
+   set -a; source ~/.config/model-router/secrets.env; set +a
    model-router --config ~/.config/model-router/model_router.yaml
    ```
 
@@ -148,9 +162,10 @@ aliases:
 ```
 
 Do not combine `registry_label` with `backend`/`model` in one alias.
-`registry_path` is required only when some alias uses `registry_label`;
-relative registry paths anchor to the configuration file's directory, not
-the process working directory.
+Set `registry_path` **only** if at least one alias uses `registry_label` —
+if no alias does, omit the key entirely; a stale `registry_path` pointing
+at a missing file prevents startup. Relative registry paths anchor to the
+configuration file's directory, not the process working directory.
 
 ### Backends
 
@@ -445,6 +460,10 @@ Raw YAML and httpx internals do not cross those public contracts.
   upstream sending a final SSE usage object (OpenRouter does when
   `usage.include` is set; Gemini does not).
 - Configuration is not hot-reloaded.
+- Some providers return HTTP 404 for a valid model ID when the account is
+  excluded from it (e.g. zero-data-retention or regional policy rules).
+  The router relays that 404 unchanged; a listing in `/v1/models`
+  confirms configuration, not account-level upstream access.
 - Single-process; no clustering or horizontal scaling story.
 - Windows is not tested; the systemd example assumes a Linux host.
 

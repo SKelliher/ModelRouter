@@ -10,8 +10,12 @@ synchronized.
 
 - A Linux machine (tested pattern: any systemd-free or systemd distro;
   no root required).
-- Python **3.11+** with `venv` available (on Debian/Ubuntu:
-  `sudo apt install python3-venv` if `python3 -m venv` fails).
+- Python **3.11+** with `venv` available. On Debian/Ubuntu, if
+  `python3 -m venv` fails with `ModuleNotFoundError: No module named
+  'ensurepip'`, install `python3-venv` (`sudo apt install python3-venv`),
+  or create the venv with `python3 -m venv --without-pip ~/mr-test-venv`
+  and bootstrap pip with
+  `curl -fsSL https://bootstrap.pypa.io/get-pip.py | python -`.
 - Outbound HTTPS to PyPI (dependency install only).
 - The wheel file, transferred by any available means (NFS mount, `scp`,
   USB stick, browser download).
@@ -61,6 +65,8 @@ curl -fsS http://127.0.0.1:18924/healthz
 #   expected: {"status":"ok"}
 curl -fsS http://127.0.0.1:18924/v1/models
 #   expected: {"object":"list","data":[{"id":"LocalTest",...}]}
+#   /v1/models lists configured aliases only — it does not validate
+#   upstream reachability or account-level access to the model.
 
 # 7. Clean up when done:
 deactivate
