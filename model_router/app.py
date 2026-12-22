@@ -9,10 +9,11 @@ from typing import AsyncIterator
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.datastructures import UploadFile
 
 from .adapters import RequestError
 from .config import RouterConfig, load_config
-from .routing import ModelRouter, RequestContext, RoutingError
+from .routing import ModelRouter, MultipartFile, RequestContext, RoutingError
 from .upstream import UpstreamError, UpstreamTransport
 from .usage_log import UsageLogger
 
@@ -98,6 +99,53 @@ def create_app(config: RouterConfig | None = None, config_path: str | Path | Non
                 headers=dict(result.headers),
                 media_type=result.headers.get("content-type"),
             )
+        return Response(
+            content=result.content or b"",
+            status_code=result.status_code,
+            headers=dict(result.headers),
+            media_type=result.headers.get("content-type"),
+        )
+
+    @app.post("/v1/audio/transcriptions")
+    async def audio_transcriptions(request: Request):
+        content_type = request.headers.get("content-type", "")
+        if "multipart/form-data" not in content_type.lower():
+            return _error(
+                "Request must be multipart/form-data", 400, request.state.request_id
+            )
+        try:
+            form = await request.form()
+        except Exception:
+            return _error(
+                "Request body must be valid multipart/form-data",
+                400,
+                request.state.request_id,
+            )
+        try:
+            fields: list[tuple[str, str]] = []
+            upload: UploadFile | None = None
+            for key, value in form.multi_items():
+                if isinstance(value, UploadFile):
+                    if key == "file":
+                        upload = value
+                else:
+                    fields.append((key, str(value)))
+            if upload is None:
+                return _error(
+                    "Request must include an audio file", 400, request.state.request_id
+                )
+            file_part = MultipartFile(
+                field="file",
+                filename=upload.filename or "audio",
+                content=await upload.read(),
+                content_type=upload.content_type or "application/octet-stream",
+            )
+        finally:
+            await form.close()
+        context = RequestContext(request.state.request_id, request.headers)
+        result = await request.app.state.router.audio_transcriptions(
+            fields, file_part, context
+        )
         return Response(
             content=result.content or b"",
             status_code=result.status_code,

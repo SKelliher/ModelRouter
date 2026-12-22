@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
@@ -24,6 +24,14 @@ class RoutingError(ValueError):
 class RequestContext:
     request_id: str
     headers: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class MultipartFile:
+    field: str
+    filename: str
+    content: bytes
+    content_type: str
 
 
 def _latest_sse_usage(buffer: bytes) -> dict | None:
@@ -59,16 +67,52 @@ class ModelRouter:
             ],
         }
 
-    async def chat_completions(
-        self, payload: dict[str, Any], context: RequestContext
-    ) -> UpstreamResponse:
-        started = time.monotonic()
-        alias = payload.get("model")
+    def _resolve_route(self, alias: Any) -> tuple[str, Route]:
         if not isinstance(alias, str) or not alias.strip():
             raise RoutingError("Request must include a model alias", 400)
         if alias not in self._config.routes:
             raise RoutingError(f"Unknown model alias: {alias}")
-        route = self._config.routes[alias]
+        return alias, self._config.routes[alias]
+
+    def _log_and_record(
+        self,
+        *,
+        context: RequestContext,
+        alias: str,
+        route: Route,
+        status_code: int,
+        elapsed_ms: int,
+        stream: bool,
+        content: bytes | None,
+        error: str | None = None,
+    ) -> None:
+        logger.info(
+            "request_id=%s alias=%s backend=%s upstream_model=%s status=%d elapsed_ms=%d",
+            context.request_id,
+            alias,
+            route.backend.name,
+            route.model,
+            status_code,
+            elapsed_ms,
+        )
+        if self._usage_logger is not None:
+            self._usage_logger.record(
+                request_id=context.request_id,
+                alias=alias,
+                backend=route.backend.name,
+                upstream_model=route.model,
+                status_code=status_code,
+                elapsed_ms=elapsed_ms,
+                stream=stream,
+                content=content,
+                error=error,
+            )
+
+    async def chat_completions(
+        self, payload: dict[str, Any], context: RequestContext
+    ) -> UpstreamResponse:
+        started = time.monotonic()
+        alias, route = self._resolve_route(payload.get("model"))
         adapter = get_adapter(route.backend.adapter)
         normalized = adapter.normalize_chat(payload)
         normalized["model"] = route.model
@@ -85,40 +129,29 @@ class ModelRouter:
             )
         except UpstreamError as exc:
             elapsed_ms = int((time.monotonic() - started) * 1000)
+            self._log_and_record(
+                context=context,
+                alias=alias,
+                route=route,
+                status_code=exc.status_code,
+                elapsed_ms=elapsed_ms,
+                stream=bool(payload.get("stream", False)),
+                content=None,
+                error=str(exc),
+            )
+            raise
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        if response.stream is not None:
             logger.info(
                 "request_id=%s alias=%s backend=%s upstream_model=%s status=%d elapsed_ms=%d",
                 context.request_id,
                 alias,
                 route.backend.name,
                 route.model,
-                exc.status_code,
+                response.status_code,
                 elapsed_ms,
             )
             if self._usage_logger is not None:
-                self._usage_logger.record(
-                    request_id=context.request_id,
-                    alias=alias,
-                    backend=route.backend.name,
-                    upstream_model=route.model,
-                    status_code=exc.status_code,
-                    elapsed_ms=elapsed_ms,
-                    stream=bool(payload.get("stream", False)),
-                    content=None,
-                    error=str(exc),
-                )
-            raise
-        elapsed_ms = int((time.monotonic() - started) * 1000)
-        logger.info(
-            "request_id=%s alias=%s backend=%s upstream_model=%s status=%d elapsed_ms=%d",
-            context.request_id,
-            alias,
-            route.backend.name,
-            route.model,
-            response.status_code,
-            elapsed_ms,
-        )
-        if self._usage_logger is not None:
-            if response.stream is not None:
                 # Usage arrives in the final SSE chunk, after forward() returns;
                 # tee the stream and record the row when it completes.
                 return replace(
@@ -127,16 +160,65 @@ class ModelRouter:
                         response, alias=alias, route=route, context=context, started=started
                     ),
                 )
-            self._usage_logger.record(
-                request_id=context.request_id,
+            return response
+        self._log_and_record(
+            context=context,
+            alias=alias,
+            route=route,
+            status_code=response.status_code,
+            elapsed_ms=elapsed_ms,
+            stream=False,
+            content=response.content,
+        )
+        return response
+
+    async def audio_transcriptions(
+        self,
+        fields: Sequence[tuple[str, str]],
+        file: MultipartFile,
+        context: RequestContext,
+    ) -> UpstreamResponse:
+        started = time.monotonic()
+        raw_alias = None
+        for key, value in fields:
+            if key == "model":
+                raw_alias = value
+        alias, route = self._resolve_route(raw_alias)
+        rewritten = [(k, v) for k, v in fields if k != "model"]
+        rewritten.append(("model", route.model))
+        files = [(file.field, (file.filename, file.content, file.content_type))]
+        try:
+            response = await self._transport.forward_multipart(
+                route.backend,
+                "/audio/transcriptions",
+                rewritten,
+                files,
+                context.headers,
+                context.request_id,
+            )
+        except UpstreamError as exc:
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            self._log_and_record(
+                context=context,
                 alias=alias,
-                backend=route.backend.name,
-                upstream_model=route.model,
-                status_code=response.status_code,
+                route=route,
+                status_code=exc.status_code,
                 elapsed_ms=elapsed_ms,
                 stream=False,
-                content=response.content,
+                content=None,
+                error=str(exc),
             )
+            raise
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        self._log_and_record(
+            context=context,
+            alias=alias,
+            route=route,
+            status_code=response.status_code,
+            elapsed_ms=elapsed_ms,
+            stream=False,
+            content=response.content,
+        )
         return response
 
     async def _tee_stream_for_usage(

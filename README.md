@@ -1,8 +1,8 @@
 # ModelRouter
 
 ModelRouter is a small FastAPI service that exposes stable model aliases
-through OpenAI-compatible endpoints: `GET /v1/models` and
-`POST /v1/chat/completions`. Clients select an alias such as `FastTest`;
+through OpenAI-compatible endpoints: `GET /v1/models`,
+`POST /v1/chat/completions`, and `POST /v1/audio/transcriptions`. Clients select an alias such as `FastTest`;
 the router resolves it to an exact upstream model and forwards the request
 transparently to the configured backend (OpenRouter, Google Gemini,
 LM Studio, or any OpenAI-compatible server).
@@ -267,9 +267,13 @@ intentionally not treated as a failure.
 
 `GET /v1/models` lists configured aliases only. `POST /v1/chat/completions`
 resolves an exact, case-sensitive alias, replaces the model ID, and
-forwards the remaining JSON fields. Responses, response extensions,
-upstream errors, and streaming SSE bytes are relayed without imposing a
-lossy common schema; `[DONE]` is preserved.
+forwards the remaining JSON fields. `POST /v1/audio/transcriptions`
+accepts `multipart/form-data` with an uploaded `file` and a `model` alias,
+rewrites `model` to the configured upstream ID, and forwards all other
+form fields (such as `language`, `prompt`, `response_format`, `temperature`,
+and `timestamp_granularities[]`) unchanged to `{backend.base_url}/audio/transcriptions`.
+Responses, response extensions, upstream errors, and streaming SSE bytes
+are relayed without imposing a lossy common schema; `[DONE]` is preserved.
 
 ### Thinking controls per adapter
 

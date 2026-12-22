@@ -4,6 +4,26 @@ All notable changes to ModelRouter are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.0 — 2026-12-22
+
+### Added
+
+- `POST /v1/audio/transcriptions` OpenAI-compatible multipart pass-through
+  endpoint: resolves a case-sensitive `model` alias, rewrites it to the
+  configured upstream model ID, and relays the uploaded `file` plus all
+  other form fields (including repeated fields such as
+  `timestamp_granularities[]`) to `{backend.base_url}/audio/transcriptions`.
+- Usage logging support for `/v1/audio/transcriptions` requests (both JSON
+  and plain-text/SRT/VTT upstream responses).
+- `python-multipart>=0.0.9` runtime dependency for multipart form parsing.
+
+### Changed
+
+- Increased upstream HTTP write timeout from 30s to 60s to better accommodate
+  multipart audio uploads while keeping the 300s read timeout unchanged.
+- Factored shared header-preparation, HTTP dispatch, route-resolution, and
+  request/usage-logging helpers inside `UpstreamTransport` and `ModelRouter`.
+
 ## 0.1.0 — 2026-12-03
 
 Initial public release. (Artifacts rebuilt 2026-12-16 after a pre-publication
